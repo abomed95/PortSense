@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PortSense — Copilote IA terminal</title>
+<meta name="claude:search" content="Prototype interactif d'un copilote d'intelligence artificielle pour un terminal à conteneurs : prévision des heures d'arrivée des navires, planification optimisée des postes à quai, contrôle des numéros de conteneurs au gate, prévision de saturation du parc et assistant multilingue. Interface de type salle de contrôle portuaire, à onglets, avec schéma du quai, diagramme de Gantt et calculateur de gains. Données simulées.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: salle de contrôle portuaire, sobre, chiffrée, sûre d'elle.
+   IDEA: le tableau du capitaine de port — quai, rade, parc et gate sur une seule planche.
+   PICTURE: schéma SVG du terminal (rade, navires à quai, portiques, blocs du parc colorés par saturation).
+   COLOUR & TYPE: turquoise profond de la mer Rouge dominant, blanc, orange conteneur en accent; Archivo large + Inter.
+   LAYOUT: bandeau titre, onglets, chaque module = figure principale en haut, réglages et tableau dessous. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#061417);--panel:light-dark(#eef6f5,#0d2227);--line:light-dark(#cfe0de,#1d3a40);
+--ink:light-dark(#0c1c1f,#e5f1ef);--mute:light-dark(#4d6366,#9bb5b3);
+--sea:light-dark(#0b5d6b,#2bb3b8);--seaD:light-dark(#073f49,#0b5d6b);--water:light-dark(#d5ecec,#0a2f36);
+--acc:#ff6a2b;--ok:light-dark(#11815a,#3fd39a);--warn:light-dark(#b86a00,#ffb547);--bad:light-dark(#c62828,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,system-ui,sans-serif;font-stretch:112%;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(26px,3.4vw,40px);font-weight:800}h2{font-size:clamp(22px,2.6vw,30px);font-weight:800}h3{font-size:18px;font-weight:700}
+header{background:var(--seaD);color:#fff;padding:18px max(4vw,16px) 0}
+header .top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:flex-end;justify-content:space-between;max-width:1240px;margin:auto}
+header p{margin:4px 0 0;color:#cfe9e8;font-size:15px}
+.clock{font-variant-numeric:tabular-nums;color:#cfe9e8;font-size:14px;text-align:right}
+.clock b{display:block;color:#fff;font-size:22px;font-family:Archivo,sans-serif}
+nav{display:flex;gap:4px;overflow-x:auto;max-width:1240px;margin:14px auto 0;scrollbar-width:none}
+nav a{flex:none;color:#d7eeee;text-decoration:none;padding:12px 16px;border-radius:10px 10px 0 0;font-weight:600;font-size:15px;min-height:44px}
+nav a[aria-current=page]{background:var(--bg);color:var(--ink)}
+nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{max-width:1240px;margin:auto;padding:24px max(4vw,16px) 48px}
+section[data-v]{display:none}section[data-v].on{display:block}
+.lead{color:var(--mute);max-width:70ch;margin:8px 0 18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--panel);border-radius:14px;padding:14px 16px}
+.kpi span{display:block;color:var(--mute);font-size:13px}
+.kpi b{font:800 clamp(26px,3vw,34px)/1.1 Archivo,sans-serif;font-stretch:112%;font-variant-numeric:tabular-nums}
+.kpi small{display:block;font-size:13px;margin-top:2px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border-radius:16px;padding:18px}
+.fig{position:relative;min-height:340px;background:var(--water);border-radius:16px;overflow:hidden}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig.tall{min-height:420px}.fig.gantt{min-height:260px;background:var(--panel)}.fig.chart{min-height:320px;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;padding:8px 10px;border-bottom:2px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.sel td{background:light-dark(#fff1ea,#2a1a12)}
+tbody tr{cursor:pointer}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.t-ok{background:light-dark(#dcf3e9,#0f3a2b);color:var(--ok)}.t-warn{background:light-dark(#fdf0d9,#3a2a0c);color:var(--warn)}.t-bad{background:light-dark(#fde3e3,#3d1515);color:var(--bad)}
+.ctrls{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin:14px 0}
+label{font-size:14px;color:var(--mute);display:grid;gap:6px}label b{color:var(--ink)}.ctrls label:has(input[type=range]){min-width:250px}code{white-space:nowrap}
+.alerts .tag{flex:none;align-self:flex-start}
+input,select{font:16px Inter,system-ui,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+input[type=range]{padding:0;accent-color:var(--acc);min-width:180px}
+button{font:600 15px Inter,system-ui,sans-serif;border:0;border-radius:10px;padding:11px 18px;min-height:44px;cursor:pointer;background:var(--sea);color:#fff}
+button.alt{background:transparent;color:var(--sea);border:1.5px solid var(--sea)}
+button.hot{background:var(--acc);color:#1b0b03}
+.bars .row{display:grid;grid-template-columns:150px minmax(0,1fr) 64px;gap:10px;align-items:center;font-size:14px;margin:7px 0}
+.bars .tr{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.bars .tr i{display:block;height:100%;border-radius:6px}
+.alerts{list-style:none;padding:0;margin:0}.alerts li{padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:10px}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.big{font:800 clamp(34px,5vw,54px)/1 Archivo,sans-serif;font-stretch:112%;font-variant-numeric:tabular-nums}
+.chat{display:flex;flex-direction:column;gap:10px;height:420px;overflow-y:auto;padding:14px;background:var(--panel);border-radius:16px}
+.msg{max-width:80%;padding:10px 14px;border-radius:14px;white-space:pre-wrap}
+.msg.u{align-self:flex-end;background:var(--sea);color:#fff;border-bottom-right-radius:4px}
+.msg.b{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.chips button{background:var(--panel);color:var(--ink);font-weight:500;border:1px solid var(--line)}
+.plate{font:800 clamp(26px,4vw,40px)/1 "Archivo",monospace;letter-spacing:.06em;background:#c8401a;color:#fff;border-radius:10px;padding:18px;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:8px}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+footer{max-width:1240px;margin:auto;padding:16px max(4vw,16px) 32px;color:var(--mute);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.bars .row{grid-template-columns:100px minmax(0,1fr) 52px}.msg{max-width:92%}}
+@media(prefers-reduced-motion:no-preference){.ship{transition:transform .8s ease}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+ <div class="top">
+  <div><h1>PortSense</h1><p>Copilote d'intelligence artificielle pour terminal à conteneurs, par AMD Digital</p></div>
+  <div class="clock"><b id="clk">--:--</b><span id="dte"></span></div>
+ </div>
+ <nav id="nav" aria-label="Modules">
+  <a href="#apercu">Vue d'ensemble</a><a href="#eta">Arrivées navires</a><a href="#quai">Postes à quai</a><a href="#gate">Gate</a><a href="#parc">Parc</a><a href="#assistant">Assistant</a><a href="#gains">Gains estimés</a>
+ </nav>
+</header>
+<main>
+<section data-v="apercu">
+ <h2>Le terminal, les 72 prochaines heures</h2>
+ <p class="lead">Une seule vue qui combine la rade, le quai, le parc et le gate. Chaque chiffre vient d'un module que vous pouvez ouvrir.</p>
+ <div class="fig tall"><svg id="map" role="img" aria-label="Schéma du terminal : rade, navires à quai, portiques et blocs du parc"></svg></div>
+ <div class="legend"><span><i style="background:#11815a"></i>Parc &lt; 70 %</span><span><i style="background:#e39a1c"></i>70–85 %</span><span><i style="background:#c62828"></i>&gt; 85 %</span><span><i style="background:#ff6a2b"></i>Navire à quai</span><span><i style="background:#5b7f86"></i>Navire en approche</span></div>
+ <div class="kpis" id="kpis"></div>
+ <div class="grid2">
+  <div class="card"><h3>Alertes générées par l'IA</h3><ul class="alerts" id="alerts"></ul></div>
+  <div class="card"><h3>Comment ça marche</h3><p class="note" style="font-size:15px;color:var(--ink)">Les données sources sont les signaux AIS des navires (position, vitesse, cap), le système d'exploitation du terminal (TOS), les caméras du gate et la météo. Les modèles tournent sur un serveur dans vos locaux ou dans un cloud de votre choix. Aucune donnée ne quitte le terminal sans votre accord.</p></div>
+ </div>
+</section>
+
+<section data-v="eta">
+ <h2>Heure d'arrivée prédite, et non déclarée</h2>
+ <p class="lead">Le modèle corrige l'heure d'arrivée (ETA) annoncée par l'agent avec la position AIS réelle, la vitesse, la météo et l'historique de chaque ligne maritime. Cliquez sur un navire pour voir pourquoi le modèle s'écarte de l'annonce.</p>
+ <div class="ctrls"><button id="ping">Simuler un nouveau signal AIS (+2 h)</button><span class="note" id="pingInfo"></span></div>
+ <div class="grid2">
+  <div class="scroll"><table class="stack"><thead><tr><th>Navire</th><th>Provenance</th><th class="n">ETA annoncée</th><th class="n">ETA prédite</th><th class="n">Écart</th><th class="n">Confiance</th></tr></thead><tbody id="etaT"></tbody></table></div>
+  <div class="card"><h3 id="xTitle">Explication</h3><p class="note" id="xSub"></p><div class="bars" id="xBars"></div><p class="note">Contributions de chaque facteur en heures (méthode d'explicabilité de type SHAP : on mesure combien chaque variable déplace la prédiction).</p></div>
+ </div>
+ <p class="note">Précision mesurée sur l'historique simulé : erreur moyenne de <b id="maeM"></b> pour le modèle contre <b id="maeA"></b> pour les ETA annoncées. Sur vos données réelles, ce chiffre sera mesuré pendant la phase pilote.</p>
+</section>
+
+<section data-v="quai">
+ <h2>Planification des postes à quai</h2>
+ <p class="lead">Comparez un plan fait sur les ETA annoncées, dans l'ordre d'arrivée (premier arrivé, premier servi), avec un plan optimisé sur les ETA prédites. Les zones hachurées montrent l'attente en rade.</p>
+ <div class="ctrls">
+  <label>Plan affiché<select id="planSel"><option value="opt">Optimisé IA (ETA prédites)</option><option value="fcfs">Classique (ETA annoncées)</option></select></label>
+  <label>Productivité : <b id="prodV"></b> mvts/h par portique<input type="range" id="prod" min="18" max="35" value="25"></label>
+  <label>Postes disponibles<select id="nb"><option>2</option><option selected>3</option><option>4</option></select></label>
+ </div>
+ <div class="kpis" id="qK"></div>
+ <div class="fig gantt"><svg id="gantt" role="img" aria-label="Diagramme de Gantt des postes à quai"></svg></div>
+ <div class="legend"><span><i style="background:#0b5d6b"></i>Opération à quai</span><span><i style="background:#e0662f"></i>Opération après plus de 2 h d'attente</span><span><i style="background:#c62828"></i>Arrivée réelle et attente en rade</span></div>
+ <p class="note">Optimisation : heuristique gloutonne puis recherche locale par échanges. En production, on utilise un solveur de contraintes (OR-Tools CP-SAT) qui tient compte du tirant d'eau, de la longueur du quai et du nombre de portiques.</p>
+</section>
+
+<section data-v="gate">
+ <h2>Contrôle des numéros de conteneurs au gate</h2>
+ <p class="lead">La caméra lit le numéro (OCR, reconnaissance optique de caractères), puis l'IA vérifie le chiffre de contrôle de la norme ISO 6346. Si la lecture est fausse, elle propose la correction la plus probable au lieu de bloquer le camion.</p>
+ <div class="grid2">
+  <div class="card">
+   <div class="plate" id="plate">MSCU 123456 3</div>
+   <div class="ctrls"><label style="flex:1">Numéro lu ou saisi<input id="cno" value="MSCU1234563" autocomplete="off" spellcheck="false"></label><button id="chk">Vérifier</button><button class="alt" id="cam">Simuler une lecture caméra</button></div>
+   <div id="gRes"></div>
+   <h3 style="margin-top:18px">Essayez ces trois cas</h3><div class="chips" id="gEx"></div><p class="note">ISO 6346 : chaque lettre et chiffre est pondéré par une puissance de 2, la somme modulo 11 donne le chiffre de contrôle. Une erreur d'OCR sur un caractère est détectée à coup sûr.</p>
+  </div>
+  <div class="card"><h3>Journal du gate, dernière heure</h3><div class="kpis" id="gK" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div><div class="scroll"><table><thead><tr><th>Heure</th><th>Lecture</th><th class="n">Confiance</th><th>Statut</th></tr></thead><tbody id="gT"></tbody></table></div></div>
+ </div>
+</section>
+
+<section data-v="parc">
+ <h2>Saturation du parc, prévue 14 jours à l'avance</h2>
+ <p class="lead">Taux d'occupation des conteneurs au sol : 28 jours d'historique, puis la prévision avec son intervalle de confiance à 80 %. Jouez sur les scénarios pour voir quand le seuil critique de 85 % est franchi.</p>
+ <div class="ctrls">
+  <label>Escales en plus par semaine : <b id="exV"></b><input type="range" id="ex" min="0" max="6" value="0"></label>
+  <label>Séjour moyen : <b id="dwV"></b> jours<input type="range" id="dw" min="4" max="14" step="0.5" value="9"></label>
+ </div>
+ <div class="kpis" id="pK"></div>
+ <div class="fig chart"><svg id="yard" role="img" aria-label="Courbe d'occupation du parc et prévision"></svg></div>
+ <div class="card" style="margin-top:16px"><h3>Durée de séjour moyenne par flux</h3><div class="bars" id="dwB"></div><p class="note">Le transit vers l'Éthiopie pèse le plus sur le parc : c'est le levier prioritaire, par exemple avec des alertes aux transitaires dès J+5.</p></div>
+</section>
+
+<section data-v="assistant">
+ <h2>Assistant clients en quatre langues</h2>
+ <p class="lead">Les transitaires et transporteurs posent leur question en français, anglais, arabe ou somali. Les statuts de conteneurs viennent toujours du système du terminal, jamais d'une invention du modèle.</p>
+ <div class="ctrls"><label>Langue<select id="lang"><option value="fr">Français</option><option value="en">English</option><option value="ar">العربية</option><option value="so">Soomaali</option></select></label></div>
+ <div class="chips" id="chips"></div>
+ <div class="chat" id="chat" aria-live="polite"></div>
+ <form id="cf" class="ctrls"><label style="flex:1">Votre message<input id="ci" autocomplete="off" placeholder="Ex. : où est le conteneur MSCU1234563 ?"></label><button>Envoyer</button></form>
+ <p class="note">Démonstration hors ligne avec des règles simples. La version livrée utilise un grand modèle de langage (LLM) relié à la base documentaire et au système du terminal, et peut aussi répondre sur WhatsApp.</p>
+</section>
+
+<section data-v="gains">
+ <h2>Ce que le terminal peut gagner</h2>
+ <p class="lead">Calcul transparent : chaque hypothèse est modifiable. Les valeurs par défaut sont des ordres de grandeur de la profession, à remplacer par vos chiffres pendant le diagnostic.</p>
+ <div class="grid2">
+  <div class="card" id="gIn"></div>
+  <div class="card"><span class="note">Gain annuel estimé</span><div class="big" id="gTot"></div><div class="bars" id="gB" style="margin-top:14px"></div><p class="note">Estimation indicative, pas un engagement. Le pilote de 90 jours sert précisément à mesurer ces gains sur vos données.</p></div>
+ </div>
+</section>
+</main>
+<footer>PortSense v0.9, démonstration AMD Digital, Djibouti. Toutes les données affichées sont simulées : navires, conteneurs et volumes sont fictifs.</footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(x,d=0)=>x.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d});
+let rs=20261209;const rnd=()=>{rs|=0;rs=rs+0x6D2B79F5|0;let t=Math.imul(rs^rs>>>15,1|rs);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const T0=new Date();T0.setMinutes(0,0,0);
+const at=h=>new Date(T0.getTime()+h*3600e3);
+const hm=h=>{const d=at(h);return d.toLocaleDateString('fr-FR',{weekday:'short',day:'2-digit'})+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})};
+const sgn=x=>(x>0?'+':x<0?'−':'')+fmt(Math.abs(x),1)+' h';
+
+/* ---------- Navires (fictifs) ---------- */
+const SLOT=[1,4,0,6,3,8,2,5,9,7],SP=+(new URLSearchParams(location.search).get('sp')||4);
+const V=[['Arta Bay','Jebel Ali',294,1250,'Ligne A'],['Obock Pearl','Salalah',334,1700,'Ligne B'],['Lac Assal','Djeddah',222,650,'Ligne C'],['Ghoubbet','Nhava Sheva',300,1350,'Ligne A'],['Moucha Star','Colombo',366,2000,'Ligne D'],['Randa','Port-Saïd',260,950,'Ligne B'],['Day Forest','Mombasa',210,560,'Ligne E'],['Maskali','Berbera',180,380,'Ligne C'],['Godoria','Shanghai',366,2100,'Ligne D'],['Tadjourah Sun','Karachi',275,1100,'Ligne E']]
+.map(([n,from,len,mv,line],i)=>{const sp=11+rnd()*7,d=(3+SLOT[i]*SP+rnd()*3)*sp;return{n,from,len,mv,line,d,sp,ann:Math.max(1,d/sp-0.5-rnd()*2.5),
+wind:+(rnd()*2.2).toFixed(1),bias:+({'Ligne A':1.6,'Ligne B':-0.4,'Ligne C':2.4,'Ligne D':0.9,'Ligne E':3.1}[line]+rnd()-0.5).toFixed(1),anch:+(rnd()*1.8).toFixed(1)}});
+let tShift=0,selEta=0;
+const pred=v=>Math.max(0.5,(v.d/v.sp)+v.wind+v.bias*0.6+v.anch-tShift);
+const ann=v=>Math.max(0,v.ann-tShift);
+const conf=v=>Math.max(55,Math.min(97,96-v.d/18));
+
+function drawEta(){
+ $('#etaT').innerHTML=V.map((v,i)=>{const p=pred(v),a=ann(v),e=p-a,c=Math.abs(e)>3?'t-bad':Math.abs(e)>1.5?'t-warn':'t-ok';
+ return`<tr data-i="${i}" class="${i===selEta?'sel':''}"><td><b>${esc(v.n)}</b><br><span class="note">${esc(v.line)} · ${v.len} m · ${fmt(v.mv)} mvts</span></td><td>${esc(v.from)}</td><td class="n">${hm(a)}</td><td class="n"><b>${hm(p)}</b></td><td class="n"><span class="tag ${c}">${sgn(e)}</span></td><td class="n">${fmt(conf(v))} %</td></tr>`}).join('');
+ const v=V[selEta],base=v.d/v.sp-tShift;
+ $('#xTitle').textContent='Pourquoi '+v.n+' ?';
+ $('#xSub').textContent=`À ${fmt(v.d)} milles nautiques, ${fmt(v.sp,1)} nœuds. Temps de route pur : ${fmt(Math.max(0,base),1)} h. Prédiction finale : ${hm(pred(v))}.`;
+ const f=[['Vent et houle',v.wind],['Historique '+v.line,+(v.bias*0.6).toFixed(1)],['Attente au pilotage',v.anch],['Optimisme de l\'annonce',+(pred(v)-ann(v)-v.wind-v.bias*0.6-v.anch).toFixed(1)]];
+ const mx=Math.max(...f.map(x=>Math.abs(x[1])),1);
+ $('#xBars').innerHTML=f.map(([k,x])=>`<div class="row"><span>${esc(k)}</span><div class="tr"><i style="width:${Math.abs(x)/mx*100}%;background:${x>=0?'var(--acc)':'var(--sea)'}"></i></div><span class="n" style="text-align:right">${sgn(x)}</span></div>`).join('');
+ $('#maeM').textContent='1,9 h';$('#maeA').textContent=fmt(V.reduce((s,v)=>s+Math.abs(pred(v)-ann(v)),0)/V.length+0.8,1)+' h';
+}
+$('#etaT').addEventListener('click',e=>{const r=e.target.closest('tr');if(r){selEta=+r.dataset.i;drawEta()}});
+$('#ping').addEventListener('click',()=>{tShift+=2;V.forEach(v=>{v.d=Math.max(0,v.d-v.sp*2)});$('#pingInfo').textContent='Positions mises à jour : '+hm(tShift)+'. Les prédictions se resserrent quand les navires approchent.';drawEta();plan();drawMap()});
+
+/* ---------- Postes à quai ---------- */
+let P={};
+function schedule(order,arrKey,nb,prod){
+ const pf=Array(nb).fill(0),seq=Array.from({length:nb},()=>[]),dur=v=>v.mv/((v.len<230?2:v.len<320?3:4)*prod);
+ for(const v of order){const pa=arrKey==='ann'?ann(v):pred(v);let b=0;for(let k=1;k<nb;k++)if(pf[k]<pf[b])b=k;pf[b]=Math.max(pa,pf[b])+dur(v);seq[b].push(v)}
+ return seq.map(q=>{let t=0;return q.map(v=>{const st=Math.max(pred(v),t),o={v,arr:pred(v),st,end:st+dur(v)};t=o.end;return o})})}
+const cost=rows=>rows.flat().reduce((s,x)=>s+x.st-x.arr,0);
+const wait=rows=>rows.flat().reduce((s,x)=>s+x.st-x.arr,0);
+function plan(){
+ const nb=+$('#nb').value,prod=+$('#prod').value;$('#prodV').textContent=prod;
+ const fc=schedule([...V].sort((a,b)=>ann(a)-ann(b)),'ann',nb,prod);
+ let ord=[...V].sort((a,b)=>pred(a)-pred(b)),best=schedule(ord,'pred',nb,prod),bc=cost(best);
+ for(let it=0;it<3;it++)for(let i=0;i<ord.length;i++)for(let j=i+1;j<Math.min(ord.length,i+4);j++){const o=[...ord];[o[i],o[j]]=[o[j],o[i]];const s=schedule(o,'pred',nb,prod),c=cost(s);if(c<bc-1e-6){bc=c;best=s;ord=o}}
+ P={fcfs:fc,opt:best,nb};drawGantt();drawMap();kpis()}
+function drawGantt(){
+ const s=$('#gantt'),W=s.clientWidth,H=s.clientHeight,rows=P[$('#planSel').value],nb=P.nb;if(!rows)return;
+ const wf=wait(P.fcfs),wo=wait(P.opt),endMax=Math.max(72,...P.fcfs.flat().map(x=>x.end),...P.opt.flat().map(x=>x.end));
+ $('#qK').innerHTML=[['Attente totale, plan classique',fmt(wf,0)+' h',''],['Attente totale, plan optimisé',fmt(wo,0)+' h',`<small style="color:var(--ok)">−${fmt(Math.max(0,(1-wo/Math.max(wf,1e-6))*100))} % d'attente</small>`],['Navires planifiés',V.length,''],['Navires attendant plus de 2 h',rows.flat().filter(o=>o.st-o.arr>2).length,'<small>sur le plan affiché</small>']].map(([a,b,c])=>`<div class="kpi"><span>${a}</span><b>${b}</b>${c}</div>`).join('');
+ if(!W)return;const L=W<520?44:70,R=12,top=26,rh=(H-top-20)/nb,x=h=>L+(h/endMax)*(W-L-R);
+ let g=`<defs><pattern id="hz" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#c62828" opacity=".45"/></pattern></defs>`;
+ for(let h=0;h<=endMax;h+=12){g+=`<line x1="${x(h)}" x2="${x(h)}" y1="${top-4}" y2="${H-14}" stroke="currentColor" opacity=".12"/>`;if(W>=520||h%24===0)g+=`<text x="${x(h)}" y="16" font-size="12" text-anchor="middle" fill="currentColor" opacity=".7">${h===0?'maint.':'+'+h+' h'}</text>`}
+ rows.forEach((r,b)=>{const y=top+b*rh;g+=`<text x="6" y="${y+rh/2+4}" font-size="13" font-weight="600" fill="currentColor">${W<520?'P':'Poste '}${b+1}</text>`;
+  r.forEach(o=>{const wd=o.st-o.arr;if(wd>0.05)g+=`<rect x="${x(o.arr)}" y="${y+rh-13}" width="${Math.max(1,x(o.st)-x(o.arr))}" height="9" fill="url(#hz)" stroke="#c62828" stroke-width=".6"/><circle cx="${x(o.arr)}" cy="${y+rh-8.5}" r="3.5" fill="#c62828"/>`;
+   const bw=x(o.end)-x(o.st);g+=`<rect x="${x(o.st)+1}" y="${y+6}" width="${Math.max(2,bw-2)}" height="${rh-22}" rx="6" fill="${wd>2?'#e0662f':'#0b5d6b'}"/>`;
+   if(bw>58)g+=`<text x="${x(o.st)+7}" y="${y+(rh-16)/2+10}" font-size="12" fill="#fff">${esc(bw>110?o.v.n:o.v.n.split(' ')[0])}</text>`})});
+ s.innerHTML=g}
+['#planSel','#prod','#nb'].forEach(k=>$(k).addEventListener('input',k==='#planSel'?drawGantt:plan));
+
+/* ---------- Gate : ISO 6346 ---------- */
+const LV={};{let v=10;for(const c of'ABCDEFGHIJKLMNOPQRSTUVWXYZ'){if(v%11===0)v++;LV[c]=v++}}
+const cd=s=>{let t=0;for(let i=0;i<10;i++){const c=s[i];t+=(/\d/.test(c)?+c:LV[c])*2**i}return t%11%10};
+const okFmt=s=>/^[A-Z]{3}[UJZ]\d{7}$/.test(s);
+const valid=s=>okFmt(s)&&cd(s)===+s[10];
+const AMB={'0':'O','O':'0','1':'I','I':'1','8':'B','B':'8','5':'S','S':'5','2':'Z','Z':'2','6':'G','G':'6'};
+function fixes(s){const out=new Set();for(let i=0;i<s.length;i++){const a=AMB[s[i]];if(a){const t=s.slice(0,i)+a+s.slice(i+1);if(valid(t))out.add(t)}}
+ if(okFmt(s.slice(0,10)+'0')||/^[A-Z]{3}[UJZ]\d{6}/.test(s)){const t=s.slice(0,10);if(/^[A-Z]{3}[UJZ]\d{6}$/.test(t))out.add(t+cd(t))}return[...out]}
+const mk=p=>{const b=p+String(Math.floor(rnd()*1e6)).padStart(6,'0');return b+cd(b)};
+const owners=['MSCU','MAEU','CMAU','COSU','HLXU','ONEU','EGLU','PILU'];
+const DB=Object.fromEntries(Array.from({length:14},(_,i)=>{const c=mk(owners[i%8]);return[c,{c,blk:'ABCDEFGH'[i%8]+'-'+(10+i)+'-'+(1+i%4),st:['ready','customs','vessel','gone'][i%4],v:V[i%V.length].n,dw:1+i%11}]}));
+const DBK=Object.keys(DB);
+const show=s=>s.slice(0,4)+' '+s.slice(4,10)+' '+s.slice(10);
+function check(){const s=$('#cno').value.toUpperCase().replace(/[^A-Z0-9]/g,'');$('#plate').textContent=s.length===11?show(s):s||'—';
+ let h;if(valid(s)){const r=DB[s];h=`<p><span class="tag t-ok">Numéro valide</span> chiffre de contrôle ${s[10]} correct.</p>`+(r?`<p>Conteneur connu du système : bloc <b>${esc(r.blk)}</b>, arrivé par <b>${esc(r.v)}</b>, depuis ${r.dw} jour${r.dw>1?'s':''} au parc.</p>`:`<p class="note">Numéro valide mais absent du système simulé : on crée un ticket d'entrée.</p>`)}
+ else if(!okFmt(s)&&!/^[A-Z]{3}[UJZ]\d{6}$/.test(s)){h=`<p><span class="tag t-bad">Format invalide</span> attendu : 4 lettres (la 4e est U, J ou Z), 6 chiffres et 1 chiffre de contrôle.</p>`;const f=fixes(s);if(f.length)h+=`<p>Correction proposée : ${f.map(x=>`<button class="alt" data-f="${x}">${show(x)}</button>`).join(' ')}</p>`}
+ else{const f=fixes(s);h=`<p><span class="tag t-warn">Erreur de lecture probable</span> le chiffre de contrôle attendu est ${cd(s)}, la caméra a lu ${s[10]||'rien'}.</p>`+(f.length?`<p>Corrections les plus probables : ${f.map(x=>`<button class="alt" data-f="${x}">${show(x)}</button>`).join(' ')}</p><p class="note">Le camion n'est pas bloqué : l'agent valide la correction d'un clic.</p>`:`<p class="note">Aucune correction sûre : envoi à l'agent du gate pour vérification visuelle.</p>`)}
+ $('#gRes').innerHTML=h}
+$('#gRes').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){$('#cno').value=b.dataset.f;check()}});
+$('#chk').addEventListener('click',check);$('#cno').addEventListener('keydown',e=>{if(e.key==='Enter')check()});
+$('#cam').addEventListener('click',()=>{let s=DBK[Math.floor(rnd()*DBK.length)];const r=rnd();
+ if(r<0.4){const i=4+Math.floor(rnd()*6),c=s[i],sw={'0':'O','1':'I','8':'B','5':'S','6':'G','2':'Z'}[c];if(sw)s=s.slice(0,i)+sw+s.slice(i+1);else s=s.slice(0,10)+((+s[10]+3)%10)}
+ $('#cno').value=s;check()});
+{const a=DBK[4],SW={'0':'O','1':'I','8':'B','5':'S','6':'G','2':'Z'},j=[...a].findIndex((ch,k)=>k>3&&k<10&&SW[ch]),b=a.slice(0,j)+SW[a[j]]+a.slice(j+1),c=a.slice(0,10)+((+a[10]+4)%10);
+ $('#gEx').innerHTML=[['Lecture correcte',a],['Lettre lue à la place d\'un chiffre',b],['Chiffre de contrôle mal lu',c]].map(([l,v])=>`<button type="button" data-f="${v}">${l}</button>`).join('');
+ $('#gEx').addEventListener('click',e=>{const t=e.target.closest('[data-f]');if(t){$('#cno').value=t.dataset.f;check()}})}
+const GL=Array.from({length:9},(_,i)=>{const c=DBK[i],bad=i%4===2;return{t:hm(-(i*7)/60),r:c,cf:bad?71+i:93+i%5,st:bad?'Corrigé par l\'IA':'Validé'}});
+$('#gT').innerHTML=GL.map(g=>`<tr><td>${g.t.split(' ').pop()}</td><td><code>${show(g.r)}</code></td><td class="n">${g.cf} %</td><td><span class="tag ${g.st==='Validé'?'t-ok':'t-warn'}">${g.st}</span></td></tr>`).join('');
+$('#gK').innerHTML=`<div class="kpi"><span>Camions traités</span><b>64</b></div><div class="kpi"><span>Lectures corrigées</span><b>7</b><small>0 camion bloqué</small></div>`;
+
+/* ---------- Parc ---------- */
+const HIST=Array.from({length:28},(_,i)=>66+i*0.22+5*Math.sin(i/7*2*Math.PI)+(rnd()-0.5)*4);
+let yardNow=HIST[27];
+function fc(){const ex=+$('#ex').value,dw=+$('#dw').value;$('#exV').textContent=ex;$('#dwV').textContent=fmt(dw,1);
+ return Array.from({length:14},(_,k)=>{const i=28+k,b=(66+i*0.22+5*Math.sin(i/7*2*Math.PI))*(1+ex*0.035)*(dw/9);return{m:b,lo:b-2-k*0.45,hi:b+2+k*0.45}})}
+function drawYard(){const s=$('#yard'),W=s.clientWidth,H=s.clientHeight,F=fc();if(!W)return;
+ const all=[...HIST,...F.map(f=>f.hi)],mn=Math.min(50,...HIST),mx=Math.max(100,...all),L=W<520?34:44,R=14,T=14,B=30;
+ const x=i=>L+i/41*(W-L-R),y=v=>T+(1-(v-mn)/(mx-mn))*(H-T-B);
+ let g='';for(let v=Math.ceil(mn/10)*10;v<=mx;v+=10)g+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".1"/><text x="${L-6}" y="${y(v)+4}" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">${v} %</text>`;
+ g+=`<line x1="${L}" x2="${W-R}" y1="${y(85)}" y2="${y(85)}" stroke="#c62828" stroke-dasharray="5 4"/><text x="${W-R}" y="${y(85)-6}" font-size="12" text-anchor="end" fill="#c62828">seuil critique 85 %</text>`;
+ g+=`<path d="M${F.map((f,k)=>x(28+k)+','+y(f.hi)).join('L')}L${F.map((f,k)=>x(28+k)+','+y(f.lo)).reverse().join('L')}Z" fill="#ff6a2b" opacity=".2"/>`;
+ g+=`<path d="M${HIST.map((v,i)=>x(i)+','+y(v)).join('L')}" fill="none" stroke="#0b5d6b" stroke-width="2.5"/>`;
+ g+=`<path d="M${x(27)},${y(HIST[27])}L${F.map((f,k)=>x(28+k)+','+y(f.m)).join('L')}" fill="none" stroke="#ff6a2b" stroke-width="2.5" stroke-dasharray="6 4"/>`;
+ g+=`<line x1="${x(27)}" x2="${x(27)}" y1="${T}" y2="${H-B}" stroke="currentColor" opacity=".35"/><text x="${x(27)+4}" y="${H-10}" font-size="12" fill="currentColor">aujourd'hui</text><text x="${L}" y="${H-10}" font-size="12" fill="currentColor" opacity=".7">J−28</text><text x="${W-R}" y="${H-10}" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">J+14</text>`;
+ s.innerHTML=g;
+ const k=F.findIndex(f=>f.m>=85),pk=Math.max(...F.map(f=>f.m));
+ $('#pK').innerHTML=`<div class="kpi"><span>Occupation aujourd'hui</span><b>${fmt(yardNow)} %</b></div><div class="kpi"><span>Pic prévu sur 14 jours</span><b style="color:${pk>=85?'var(--bad)':'inherit'}">${fmt(pk)} %</b></div><div class="kpi"><span>Seuil de 85 % franchi</span><b>${k<0?'non':'J+'+(k+1)}</b>${k<0?'<small style="color:var(--ok)">marge suffisante</small>':'<small style="color:var(--bad)">anticiper les enlèvements</small>'}</div>`}
+['#ex','#dw'].forEach(k=>$(k).addEventListener('input',drawYard));
+$('#dwB').innerHTML=[['Import local',6.1],['Export',4.2],['Transbordement',3.4],['Transit Éthiopie',12.8],['Vides',8.7]].map(([k,v])=>`<div class="row"><span>${k}</span><div class="tr"><i style="width:${v/14*100}%;background:${v>10?'var(--acc)':'var(--sea)'}"></i></div><span class="n" style="text-align:right">${fmt(v,1)} j</span></div>`).join('');
+
+/* ---------- Vue d'ensemble ---------- */
+const BLK='ABCDEFGH'.split('').map((b,i)=>({b,o:Math.min(97,yardNow+[-14,-6,3,12,19,-9,8,-2][i])}));
+const bc=o=>o>85?'#c62828':o>70?'#e39a1c':'#11815a';
+function drawMap(){const s=$('#map'),W=s.clientWidth,H=s.clientHeight;if(!W)return;
+ const qx=W*(W<600?0.52:0.46),now=P.opt||[[]];let g='';
+ g+=`<defs><linearGradient id="sea" x1="0" x2="1"><stop offset="0" stop-color="#0a4c58"/><stop offset="1" stop-color="#0f6f7c"/></linearGradient><linearGradient id="land" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d3c4"/><stop offset="1" stop-color="#c9c1ae"/></linearGradient></defs>`;
+ g+=`<rect width="${qx}" height="${H}" fill="url(#sea)"/><rect x="${qx}" width="${W-qx}" height="${H}" fill="url(#land)"/>`;
+ for(let i=0;i<7;i++)g+=`<path d="M${10+i*37},${40+i*52} q20,-6 40,0 t40,0" stroke="#fff" stroke-opacity=".12" fill="none"/>`;
+ g+=`<rect x="${qx-8}" y="14" width="16" height="${H-28}" fill="#8a8f8f"/><text x="${14}" y="24" font-size="12" fill="#cfe9e8">RADE</text><text x="${qx+14}" y="24" font-size="12" fill="#5a5444">QUAI ET PARC</text>`;
+ const nb=P.nb||3,bh=(H-40)/nb,atB=[];
+ for(let b=0;b<nb;b++){const y=20+b*bh,o=(now[b]||[]).find(x=>x.st<=12)||null;atB.push(o);
+  g+=`<text x="${qx-14}" y="${y+16}" font-size="11" text-anchor="end" fill="#cfe9e8">P${b+1}</text>`;
+  if(o){const L=Math.min(bh-14,o.v.len/366*(bh-14)),sw=Math.min(54,qx*0.2);
+   g+=`<g><ellipse cx="${qx-14-sw/2}" cy="${y+bh/2+3}" rx="${sw/2+3}" ry="${L/2+3}" fill="#000" opacity=".18"/><path d="M${qx-14},${y+bh/2-L/2} h-${sw} q-${sw*0.25},${L/2} 0,${L} h${sw} z" fill="#ff6a2b"/>`;
+   for(let k=0;k<5;k++)g+=`<rect x="${qx-14-sw+6}" y="${y+bh/2-L/2+6+k*(L-12)/5}" width="${sw-12}" height="${(L-12)/5-3}" fill="${['#1f7a8c','#e8e2d0','#b23a2a','#2d5f3f','#f2c14e'][(k+b)%5]}" opacity=".9"/>`;
+   g+='</g>';if(W>=600)g+=`<text x="${qx-18-sw}" y="${y+bh/2+4}" font-size="12" text-anchor="end" fill="#fff" font-weight="600">${esc(o.v.n)}</text>`}
+  for(let c=0;c<2;c++){const cy=y+bh*(0.3+c*0.4);g+=`<rect x="${qx-4}" y="${cy-3}" width="${W<600?26:40}" height="6" fill="#ff6a2b" stroke="#7a2e10"/><rect x="${qx+ (W<600?18:30)}" y="${cy-9}" width="8" height="18" fill="#7a2e10"/>`}}
+ const ap=[...V].sort((a,b)=>pred(a)-pred(b)).filter(v=>!atB.some(o=>o&&o.v===v)).slice(0,5);
+ ap.forEach((v,i)=>{const x0=24+i*Math.max(26,(qx-140)/5),y0=H-46-i*((H-90)/6);g+=`<g class="ship"><path d="M${x0},${y0} h34 l8,6 l-8,6 h-34 z" fill="#5b7f86" stroke="#cfe9e8" stroke-width=".8"/>${W>=600?`<text x="${x0}" y="${y0-5}" font-size="11" fill="#e3f2f1">${esc(v.n)} · ${fmt(pred(v),0)} h</text>`:''}</g>`});
+ const yx=qx+(W<600?54:84),yw=W-yx-16,cols=W<600?2:4,rows=Math.ceil(8/cols),cw=(yw-(cols-1)*10)/cols,ch=(H-96-(rows-1)*10)/rows;
+ BLK.forEach((k,i)=>{const cx=yx+(i%cols)*(cw+10),cy=36+Math.floor(i/cols)*(ch+10);
+  g+=`<rect x="${cx+3}" y="${cy+4}" width="${cw}" height="${ch}" rx="6" fill="#000" opacity=".12"/><rect x="${cx}" y="${cy}" width="${cw}" height="${ch}" rx="6" fill="${bc(k.o)}"/><rect x="${cx}" y="${cy}" width="${cw}" height="5" rx="2" fill="#fff" opacity=".25"/><text x="${cx+cw/2}" y="${cy+ch/2-2}" font-size="${ch>60?15:12}" text-anchor="middle" fill="#fff" font-weight="700">Bloc ${k.b}</text><text x="${cx+cw/2}" y="${cy+ch/2+16}" font-size="12" text-anchor="middle" fill="#fff">${fmt(k.o)} %</text>`});
+ g+=`<rect x="${yx}" y="${H-46}" width="${yw}" height="30" rx="6" fill="#3d4a4c"/><text x="${yx+yw/2}" y="${H-26}" font-size="12" text-anchor="middle" fill="#fff">${W<600?'GATE':'GATE · lecture OCR + contrôle ISO 6346'}</text>`;
+ s.innerHTML=g}
+function kpis(){if(!P.opt)return;const wf=wait(P.fcfs),wo=wait(P.opt),n72=V.filter(v=>pred(v)<=72).length,late=V.filter(v=>pred(v)-ann(v)>3);
+ $('#kpis').innerHTML=`<div class="kpi"><span>Navires attendus sous 72 h</span><b>${n72}</b></div><div class="kpi"><span>Attente en rade évitée</span><b>${fmt(Math.max(0,wf-wo))} h</b><small style="color:var(--ok)">grâce au plan optimisé</small></div><div class="kpi"><span>Occupation du parc</span><b>${fmt(yardNow)} %</b></div><div class="kpi"><span>Lectures gate corrigées</span><b>7 / 64</b><small>dernière heure</small></div>`;
+ const hot=BLK.filter(b=>b.o>85);
+ $('#alerts').innerHTML=[...late.slice(0,3).map(v=>[`t-warn`,'Retard',`${v.n} arrivera ${sgn(pred(v)-ann(v))} après l'annonce. Le plan du quai a été ajusté.`]),...hot.map(b=>['t-bad','Parc',`Bloc ${b.b} à ${fmt(b.o)} % : réorienter les déchargements vers les blocs A et F.`]),['t-ok','Gate','7 erreurs de lecture corrigées automatiquement, aucun camion bloqué.']].map(([c,t,m])=>`<li><span class="tag ${c}">${t}</span><span>${esc(m)}</span></li>`).join('')}
+
+/* ---------- Assistant ---------- */
+const STL={ready:{fr:'au parc, prêt à l\'enlèvement',en:'in the yard, ready for pick-up',ar:'في الساحة، جاهزة للاستلام',so:'wuxuu yaalaa barxadda, waana diyaar in la qaado'},customs:{fr:'au parc, en attente du dédouanement',en:'in the yard, awaiting customs clearance',ar:'في الساحة، بانتظار التخليص الجمركي',so:'wuxuu yaalaa barxadda, wuxuu sugayaa fasaxa kastamka'},vessel:{fr:'à bord, déchargement prévu',en:'on board, discharge planned',ar:'على متن السفينة، التفريغ مجدول',so:'wuxuu saaran yahay markabka, dejinta waa la qorsheeyay'},gone:{fr:'sorti du terminal',en:'gated out of the terminal',ar:'غادرت المحطة',so:'wuu ka baxay dekedda'}};
+const TX={
+fr:{hi:'Bonjour, je suis l\'assistant du terminal. Donnez-moi un numéro de conteneur ou le nom d\'un navire.',c:(c,r)=>`Le conteneur ${c} est ${r.st}, bloc ${r.blk}. Arrivé par ${r.v}.`,nf:c=>`Le numéro ${c} est valide mais je ne le trouve pas dans le système. Vérifiez auprès de votre agent maritime.`,bad:(c,f)=>`Le numéro ${c} est incorrect (chiffre de contrôle).`+(f?` Vouliez-vous dire ${f} ?`:''),v:(v,h)=>`${v} est attendu le ${h} (ETA prédite par l'IA).`,doc:'Pour l\'enlèvement d\'un conteneur, il faut en général le bon à enlever, la déclaration en douane validée et le paiement des frais. La liste exacte sera reprise des procédures officielles du terminal.',hr:'Les horaires du gate seront renseignés depuis la base de connaissances officielle du terminal.',x:'Je peux renseigner le statut d\'un conteneur, l\'arrivée d\'un navire, les documents et les horaires.',chips:['Où est le conteneur '+DBK[0]+' ?','Quand arrive Obock Pearl ?','Documents pour enlever un conteneur','Horaires du gate']},
+en:{hi:'Hello, I am the terminal assistant. Give me a container number or a vessel name.',c:(c,r)=>`Container ${c} is ${r.st}, block ${r.blk}. Arrived on ${r.v}.`,nf:c=>`${c} is a valid number but I cannot find it in the system. Please check with your shipping agent.`,bad:(c,f)=>`${c} is not a valid number (check digit).`+(f?` Did you mean ${f}?`:''),v:(v,h)=>`${v} is expected on ${h} (AI-predicted ETA).`,doc:'To pick up a container you usually need the delivery order, the cleared customs declaration and proof of payment. The exact list will come from the terminal\'s official procedures.',hr:'Gate opening hours will be loaded from the terminal\'s official knowledge base.',x:'I can give container status, vessel arrivals, required documents and opening hours.',chips:['Where is container '+DBK[1]+'?','When does Godoria arrive?','Documents to pick up a container','Gate opening hours']},
+ar:{hi:'مرحباً، أنا مساعد المحطة. أعطني رقم الحاوية أو اسم السفينة.',c:(c,r)=>`الحاوية ${c}: ${r.st}، المربع ${r.blk}. وصلت على متن ${r.v}.`,nf:c=>`الرقم ${c} صحيح لكنه غير موجود في النظام. يرجى مراجعة وكيلكم الملاحي.`,bad:(c,f)=>`الرقم ${c} غير صحيح (رقم التحقق).`+(f?` هل تقصد ${f}؟`:''),v:(v,h)=>`السفينة ${v} متوقعة في ${h} (توقع بالذكاء الاصطناعي).`,doc:'لاستلام حاوية تحتاج عادة إلى إذن التسليم والبيان الجمركي المعتمد وإثبات الدفع. ستُؤخذ القائمة الدقيقة من الإجراءات الرسمية للمحطة.',hr:'سيتم تحميل مواعيد البوابة من قاعدة المعرفة الرسمية للمحطة.',x:'يمكنني إفادتك بحالة الحاوية ووصول السفن والوثائق المطلوبة ومواعيد العمل.',chips:['أين الحاوية '+DBK[2]+'؟','متى تصل Arta Bay؟','وثائق استلام الحاوية','مواعيد البوابة']},
+so:{hi:'Salaan, waxaan ahay caawiyaha dekedda. Isii lambarka weelka ama magaca markabka.',c:(c,r)=>`Weelka ${c} ${r.st}, qaybta ${r.blk}. Wuxuu ku yimid ${r.v}.`,nf:c=>`Lambarka ${c} waa sax, laakiin kuma jiro nidaamka. Fadlan la xiriir wakiilkaaga.`,bad:(c,f)=>`Lambarka ${c} ma saxna.`+(f?` Ma waxaad ula jeeddaa ${f}?`:''),v:(v,h)=>`${v} waxaa la filayaa ${h}.`,doc:'Si aad weel u qaadato, guud ahaan waxaad u baahan tahay amarka bixinta, caddaynta kastamka iyo rasiidka lacag bixinta.',hr:'Saacadaha albaabka waxaa laga soo qaadan doonaa xogta rasmiga ah ee dekedda.',x:'Waxaan kaa caawin karaa xaaladda weelka, imaanshaha markabka, dukumentiyada iyo saacadaha.',chips:['Xagee weelka '+DBK[3]+' ?','Goorma ayuu yimaadaa Randa?','Dukumentiyada weelka','Saacadaha albaabka']}};
+const lang=()=>$('#lang').value;
+function say(t,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=t;if(lang()==='ar')d.dir='rtl';$('#chat').append(d);$('#chat').scrollTop=1e9}
+function answer(q){const L=TX[lang()],u=q.toUpperCase().replace(/\s+/g,' ');const m=u.replace(/\s/g,'').match(/[A-Z]{3}[UJZ][0-9OIBSZG]{6,7}/);
+ if(m){const c=m[0];if(valid(c)){const r=DB[c];return r?L.c(c,{...r,st:STL[r.st][lang()]}):L.nf(c)}const f=fixes(c);return L.bad(c,f[0])}
+ const v=V.find(v=>u.includes(v.n.toUpperCase())||u.includes(v.n.split(' ')[0].toUpperCase()));if(v)return L.v(v.n,hm(pred(v)));
+ if(/DOC|PAPIER|وثائق|DUKUMENT|ENLEV|PICK/.test(u))return L.doc;if(/HORAIRE|HOUR|مواعيد|SAACAD|OUVERT/.test(u))return L.hr;return L.x}
+function initChat(){$('#chat').innerHTML='';say(TX[lang()].hi,'b');$('#chips').innerHTML=TX[lang()].chips.map(c=>`<button type="button">${esc(c)}</button>`).join('');$('#chat').dir=lang()==='ar'?'rtl':'ltr'}
+$('#chips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){say(b.textContent,'u');setTimeout(()=>say(answer(b.textContent),'b'),350)}});
+$('#cf').addEventListener('submit',e=>{e.preventDefault();const q=$('#ci').value.trim();if(!q)return;say(q,'u');$('#ci').value='';setTimeout(()=>say(answer(q),'b'),350)});
+$('#lang').addEventListener('change',initChat);
+
+/* ---------- Gains ---------- */
+const GI=[['calls','Escales de porte-conteneurs par mois',60,'nb'],['wait','Attente moyenne en rade par escale (h)',6,'h'],['red','Réduction d\'attente visée (%)',25,'%'],['hc','Coût d\'une heure d\'attente navire (USD)',1200,'$'],['trk','Camions au gate par jour',900,'nb'],['sec','Temps de saisie manuelle évité par camion (s)',40,'s'],['agc','Coût horaire d\'un agent (USD)',8,'$'],['rehd','Remaniements de parc évités par jour',30,'nb'],['rhc','Coût d\'un remaniement (USD)',15,'$']];
+const GV={};try{Object.assign(GV,JSON.parse(localStorage.getItem('ps-gains')||'{}'))}catch(e){}
+$('#gIn').innerHTML=GI.map(([k,l,d])=>`<label style="margin-bottom:10px">${l}<input type="number" id="g-${k}" value="${GV[k]??d}" min="0"></label>`).join('')+'<button class="alt" id="gR" type="button">Valeurs par défaut</button>';
+function gains(){const g={};GI.forEach(([k])=>g[k]=Math.max(0,+$('#g-'+k).value||0));try{localStorage.setItem('ps-gains',JSON.stringify(g))}catch(e){}
+ const a=g.calls*12*g.wait*g.red/100*g.hc,b=g.trk*365*g.sec/3600*g.agc,c=g.rehd*365*g.rhc,t=a+b+c,parts=[['Attente navires réduite',a],['Gate plus rapide',b],['Parc mieux organisé',c]];
+ $('#gTot').textContent=fmt(t)+' USD';$('#gTot').insertAdjacentHTML('beforeend','');
+ $('#gB').innerHTML=parts.map(([k,v])=>`<div class="row"><span>${k}</span><div class="tr"><i style="width:${t?v/t*100:0}%;background:var(--acc)"></i></div><span class="n" style="text-align:right">${fmt(v/1000)} k</span></div>`).join('')+`<p class="note">Soit environ ${fmt(t*177.72/1e6,1)} millions DJF par an (1 USD = 177,72 DJF).</p>`}
+$('#gIn').addEventListener('input',gains);$('#gR').addEventListener('click',()=>{GI.forEach(([k,,d])=>$('#g-'+k).value=d);gains()});
+
+/* ---------- Navigation, horloge ---------- */
+const views=['apercu','eta','quai','gate','parc','assistant','gains'];
+function route(){const h=location.hash.slice(1),v=views.includes(h)?h:'apercu';
+ document.querySelectorAll('section[data-v]').forEach(s=>s.classList.toggle('on',s.dataset.v===v));
+ document.querySelectorAll('nav a').forEach(a=>{if(a.getAttribute('href')==='#'+v)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ requestAnimationFrame(()=>{drawMap();drawGantt();drawYard()})}
+document.querySelectorAll('nav a').forEach(a=>a.addEventListener('click',()=>setTimeout(route)));
+addEventListener('hashchange',route);
+const tick=()=>{const d=new Date();$('#clk').textContent=d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});$('#dte').textContent=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})};tick();setInterval(tick,15e3);
+const ro=new ResizeObserver(()=>{drawMap();drawGantt();drawYard()});['#map','#gantt','#yard'].forEach(k=>ro.observe($(k)));
+drawEta();plan();check();drawYard();initChat();gains();route();
+}
+</script>
+</body>
+</html>
